@@ -170,6 +170,23 @@ class TestMagicDataFrameEdit:
             ('s2', '6.5', '31', '')
         assert sites.df.iloc[1]['dir_dec'] == 15.
 
+    def test_update_row_with_all_nan_columns(self, tmp_path):
+        fname = write_table(tmp_path, 'sites', [
+            {'site': 's1', 'lat': '', 'geologic_types': ''},
+            {'site': 's2', 'lat': '', 'geologic_types': ''},
+        ])
+        sites = cb.MagicDataFrame(fname)
+        assert sites.df['lat'].dtype == np.dtype('float64')
+        assert sites.df['geologic_types'].dtype == np.dtype('float64')
+
+        updated = sites.update_row(0, {'site': 's1', 'lat': '', 'geologic_types': 'igneous'})
+
+        assert updated is sites.df
+        assert sites.df.iloc[0]['lat'] == ''
+        assert sites.df.iloc[0]['geologic_types'] == 'igneous'
+        assert pd.isna(sites.df.iloc[1]['lat'])
+        assert pd.isna(sites.df.iloc[1]['geologic_types'])
+
     def test_update_row_out_of_range(self, sites):
         """A row number past the end changes nothing and gives False, as the grid expects."""
         assert sites.update_row(4, {'site': 's4'}) is False
@@ -478,6 +495,25 @@ class TestContributionPropagation:
         assert list(bounds.loc['location1']) == [10., 10.2, 4., 5.]
         assert list(bounds.loc['location2']) == [20., 20., 15., 15.]
         assert os.path.exists(os.path.join(str(tmp_path), 'locations.txt'))
+
+    def test_get_min_max_lat_lon_with_nullable_coordinates(self, tmp_path):
+        sites = cb.MagicDataFrame(dtype='sites', data=[
+            {'site': 's1', 'location': 'L', 'lat': 10.0, 'lon': 20.0},
+            {'site': 's2', 'location': 'L', 'lat': None, 'lon': None},
+        ])
+        sites.df['lat'] = sites.df['lat'].astype('Float64')
+        sites.df['lon'] = sites.df['lon'].astype('Float64')
+        locations = cb.MagicDataFrame(dtype='locations', data=[{'location': 'L'}])
+        con = cb.Contribution(str(tmp_path), read_tables=[])
+        con.tables['sites'] = sites
+        con.tables['locations'] = locations
+
+        con.get_min_max_lat_lon()
+
+        bounds = locations.df.loc['L', ['lat_s', 'lat_n', 'lon_w', 'lon_e']].astype(float)
+        assert list(bounds) == [10.0, 10.0, 20.0, 20.0]
+        assert pd.isna(sites.df.loc['s2', 'lat'])
+        assert pd.isna(sites.df.loc['s2', 'lon'])
 
     def test_propagate_average_up(self, study):
         """
